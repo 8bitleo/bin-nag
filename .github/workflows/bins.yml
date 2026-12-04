@@ -1,0 +1,40 @@
+﻿name: bins
+
+on:
+  schedule:
+    # UTC. The script decides by UK time what (if anything) to send.
+    - cron: "7,27,47 5-7 * * *"    # mornings: heads-up, collection-morning nag
+    - cron: "7,27,47 17-22 * * *"  # evenings: nag until Done
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "normal | test (send a test push) | dry (log only)"
+        default: normal
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bins
+  cancel-in-progress: false
+
+jobs:
+  nag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check bins and push
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          UPRN: ${{ secrets.UPRN }}
+          MODE: ${{ inputs.mode || 'normal' }}
+        run: python3 bins.py
+      - name: Save state
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "bin-nag"
+            git config user.email "bin-nag@users.noreply.github.com"
+            git commit -qm "state" state.json
+            git push -q
+          fi
