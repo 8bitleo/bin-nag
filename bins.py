@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 bin-nag: quiet ntfy pushes that keep coming until you tap Done.
 
@@ -38,6 +38,18 @@ SERVICES = {
     "gardenwasteday": ("Garden waste", date(2026, 12, 3), 14),
 }
 
+# Bank-holiday changes (Dorset Council's Christmas 2026/27 table). Usual date ->
+# revised date, for every bin. Add next year's here when the council publishes them.
+SHIFTS = {
+    date(2026, 12, 25): date(2026, 12, 28),
+    date(2027, 1, 1): date(2027, 1, 4),
+    date(2027, 1, 8): date(2027, 1, 9),
+}
+# No collections for a bin between these dates (inclusive).
+PAUSED = {
+    "gardenwasteday": (date(2026, 12, 25), date(2027, 1, 8)),
+}
+
 HEADSUP_FROM = time(7, 0)
 EVENING = (time(18, 0), time(23, 0))
 MORNING = (time(6, 0), time(7, 40))
@@ -58,11 +70,25 @@ def next_from_council(code):
     return date.fromisoformat(d["values"][0]["dateNextVisit"][:10])
 
 
-def next_from_pattern(anchor, every, today):
-    if today <= anchor:
-        return anchor
-    steps = -(-(today - anchor).days // every)  # ceiling division
-    return anchor + timedelta(days=steps * every)
+def adjust(code, d):
+    """Apply holiday changes to a usual date. None means that collection is cancelled."""
+    lo, hi = PAUSED.get(code, (None, None))
+    if lo and lo <= d <= hi:
+        return None
+    return SHIFTS.get(d, d)
+
+
+def next_from_pattern(code, anchor, every, today):
+    """Next collection on or after today from the usual pattern, holiday changes applied.
+    Starts a fortnight back so a usual date that was pushed later isn't skipped."""
+    d = anchor
+    if today - timedelta(days=14) > anchor:
+        d = anchor + timedelta(days=((today - timedelta(days=14) - anchor).days // every) * every)
+    while True:
+        real = adjust(code, d)
+        if real and real >= today:
+            return real
+        d += timedelta(days=every)
 
 
 def collections(today):
@@ -73,9 +99,15 @@ def collections(today):
             d = next_from_council(code)
             if d < today:
                 raise ValueError(f"stale date {d}")
+            real = adjust(code, d)
+            if real is None:  # cancelled over the holidays: next one after it
+                real = next_from_pattern(code, anchor, every, d + timedelta(days=1))
+            if real != d:
+                log(f"{code}: council says {d}, holiday table says {real}")
+            d = real
         except Exception as e:  # council down or stale: use the usual pattern
             log(f"council lookup failed for {code}: {e}")
-            d, guessed = next_from_pattern(anchor, every, today), True
+            d, guessed = next_from_pattern(code, anchor, every, today), True
         out.setdefault(d, []).append(label)
     return out, guessed
 
