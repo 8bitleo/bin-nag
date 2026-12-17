@@ -174,6 +174,8 @@ def nice(d):
 def main():
     if not TOPIC or not UPRN:
         sys.exit("NTFY_TOPIC and UPRN must be set")
+    if MODE == "walktest":
+        return  # dog-walk test only
     now = datetime.fromisoformat(os.environ["NOW"]).replace(tzinfo=UK) if os.environ.get("NOW") else datetime.now(UK)
     today, t = now.date(), now.time()
     tomorrow = today + timedelta(days=1)

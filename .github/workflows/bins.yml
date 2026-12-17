@@ -1,4 +1,4 @@
-﻿name: bins
+name: bins
 
 on:
   schedule:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "normal | test (send a test push) | dry (log only)"
+        description: "normal | test (bin test push) | walktest (dog-walk push now) | dry (log only)"
         default: normal
 
 permissions:
@@ -30,7 +30,14 @@ jobs:
           UPRN: ${{ secrets.UPRN }}
           MODE: ${{ inputs.mode || 'normal' }}
         run: python3 bins.py
+      - name: Dog-walk forecast (once a day from 07:00)
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          MODE: ${{ inputs.mode || 'normal' }}
+        run: python3 walk.py
       - name: Save state
+        if: always()
         run: |
           if [ -n "$(git status --porcelain state.json)" ]; then
             git config user.name "bin-nag"
